@@ -172,19 +172,19 @@ class BarnetrygdmottakerService(
         return barnetrygdmottakerRepository.oppdaterFeiledeRaderTilKlar(innlesingId)
     }
 
-    fun hentFeiledeMottakereMedInformasjon(innlesingId: UUID): List<Pair<Barnetrygdmottaker.Mottatt, Barnetrygdinformasjon?>> {
-        val feiledeMottakere = barnetrygdmottakerRepository.finnFeilede(InnlesingId.fromString(innlesingId.toString()))
-            .associateBy { it.id }
-        val informasjon = barnetrygdinformasjonRepository.finnForMottakere(feiledeMottakere.keys.toList())
-            .associateBy { it.barnetrygdmottakerId }
-
-        return feiledeMottakere.map { (id, mottaker) ->
-            mottaker to informasjon[id]
-        }
-    }
-
     fun hentInnlesinger(): List<BarnetrygdInnlesing> {
         return innlesingRepository.finnAlle()
+    }
+
+    fun hentFeiledeMottakere(innlesingId: UUID): List<Barnetrygdmottaker.Mottatt> {
+        return barnetrygdmottakerRepository.finnFeilede(InnlesingId.fromString(innlesingId.toString()))
+    }
+
+    fun hentBarnetrygdinformasjon(
+        status: Barnetrygdinformasjon.Status,
+        innlesingId: UUID
+    ): List<Barnetrygdinformasjon> {
+        return barnetrygdinformasjonRepository.finnMedStatus(status, innlesingId)
     }
 
     fun stopp(id: UUID, melding: String): StoppResultat {

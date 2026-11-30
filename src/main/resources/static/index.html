@@ -28,7 +28,7 @@
             position: fixed;
             top: 0;
             right: 0;
-            width: 520px;
+            width: 600px;
             max-width: 90vw;
             height: 100vh;
             background: white;
@@ -213,7 +213,7 @@
                 const buttonCell = document.createElement("td")
                 const button = document.createElement("button")
                 button.type = "button"
-                button.textContent = "Hent feilede mottakere"
+                button.textContent = "Hent feilede"
                 button.onclick = () => hentFeiledeMottakereForInnlesing(innlesing.id)
                 buttonCell.appendChild(button)
 
@@ -229,35 +229,61 @@
         }
 
         function hentFeiledeMottakereForInnlesing(innlesingId) {
-            hentFeiledeMottakere(innlesingId)
+            hentFeildede(innlesingId)
         }
 
         function lukkFeiledePanel() {
             document.getElementById("feiledePanel").hidden = true
         }
 
-        async function hentFeiledeMottakere(innlesingId) {
+        async function hentFeiledeMottakereTekst(innlesingId) {
+            try {
+                const response = await fetch("/start/innlesning/" + innlesingId + "/mottakere/feilede")
+                if (!response.ok) {
+                    return "Feil: " + response.status + " " + response.statusText
+                }
+                const data = await response.json()
+                return JSON.stringify(data, null, 2)
+            } catch (error) {
+                return "Feil ved henting av feilede mottakere: " + error
+            }
+        }
+
+        async function hentIkkeSendBarnetrygdinformasjonTekst(innlesingId) {
+            try {
+                const response = await fetch("/start/innlesning/" + innlesingId + "/barnetrygdinformasjon/ikke-send")
+                if (!response.ok) {
+                    return "Feil: " + response.status + " " + response.statusText
+                }
+                const data = await response.json()
+                return JSON.stringify(data, null, 2)
+            } catch (error) {
+                return "Feil ved henting av ikke-send barnetrygdinformasjon: " + error
+            }
+        }
+
+        async function hentFeildede(innlesingId) {
             const responseElement = document.getElementById("feiledeMottakereResponse")
-            document.getElementById("feiledeInnlesingId").textContent = innlesingId
+            const ikkeSendElement = document.getElementById("ikkeSendBarnetrygdinformasjonResponse")
+            document.getElementById("feiledeInnlesingId").textContent = innlesingId || ""
             document.getElementById("feiledePanel").hidden = false
 
             if (!innlesingId) {
                 responseElement.textContent = "Kunne ikke finne innlesingId."
+                ikkeSendElement.textContent = "Kunne ikke finne innlesingId."
                 return
             }
 
             responseElement.textContent = "Laster..."
-            try {
-                const response = await fetch("/start/innlesning/" + innlesingId + "/mottakere/feilede")
-                if (!response.ok) {
-                    responseElement.textContent = "Feil: " + response.status + " " + response.statusText
-                    return
-                }
-                const data = await response.json()
-                responseElement.textContent = JSON.stringify(data, null, 2)
-            } catch (error) {
-                responseElement.textContent = "Feil ved henting av feilede mottakere: " + error
-            }
+            ikkeSendElement.textContent = "Laster..."
+
+            const [feiledeTekst, ikkeSendTekst] = await Promise.all([
+                hentFeiledeMottakereTekst(innlesingId),
+                hentIkkeSendBarnetrygdinformasjonTekst(innlesingId),
+            ])
+
+            responseElement.textContent = feiledeTekst
+            ikkeSendElement.textContent = ikkeSendTekst
         }
     </script>
     <title>Administrasjon omsorgsopptjening-start-innlesning</title>
@@ -336,12 +362,14 @@
 
     <div id="feiledePanel" class="sidepanel" hidden>
         <div class="sidepanel-header">
-            <strong>Feilede mottakere</strong>
+            <strong>Feilede for innlesning: <span id="feiledeInnlesingId"></span> </strong>
             <button type="button" onclick="lukkFeiledePanel()">Lukk</button>
         </div>
-        <div>InnlesingId: <span id="feiledeInnlesingId">-</span></div>
         <div class="sidepanel-content">
+            <h4>Mottakere med status (Feilet)</h4>
             <pre id="feiledeMottakereResponse" class="response-box">Velg innlesning for å se feilede mottakere</pre>
+            <h4>Barnetrygdinformasjon med status (Ikke send)</h4>
+            <pre id="ikkeSendBarnetrygdinformasjonResponse" class="response-box">Velg innlesning for å se barnetrygdinformasjon med status Ikke send</pre>
         </div>
     </div>
 <br>
