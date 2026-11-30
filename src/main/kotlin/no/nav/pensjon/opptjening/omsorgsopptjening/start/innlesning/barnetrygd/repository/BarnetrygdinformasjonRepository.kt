@@ -64,11 +64,7 @@ class BarnetrygdinformasjonRepository(
                 "rådata" to serialize(barnetrygdinformasjon.rådata),
                 "correlationId" to barnetrygdinformasjon.correlationId.toUUID(),
                 "innlesingId" to barnetrygdinformasjon.innlesingId.toUUID(),
-                "status" to when (barnetrygdinformasjon.status) {
-                    Barnetrygdinformasjon.Status.KLAR -> "Klar"
-                    Barnetrygdinformasjon.Status.SENDT -> "Sendt"
-                    Barnetrygdinformasjon.Status.IKKE_SEND -> "Ikke send"
-                },
+                "status" to barnetrygdinformasjon.status.dbValue(),
                 "lockId" to null,
                 "lockTime" to null
             )
@@ -108,11 +104,7 @@ class BarnetrygdinformasjonRepository(
         jdbcTemplate.update(
             """update barnetrygdinformasjon set status = :status where id = :id""",
             mapOf<String, Any>(
-                "status" to when (barnetrygdinformasjon.status) {
-                    Barnetrygdinformasjon.Status.KLAR -> "Klar"
-                    Barnetrygdinformasjon.Status.SENDT -> "Sendt"
-                    Barnetrygdinformasjon.Status.IKKE_SEND -> "Ikke send"
-                },
+                "status" to barnetrygdinformasjon.status.dbValue(),
                 "id" to barnetrygdinformasjon.id
             )
         )
@@ -132,16 +124,17 @@ class BarnetrygdinformasjonRepository(
         )
     }
 
-    fun finnForMottakere(mottakerIder: List<UUID>): List<Barnetrygdinformasjon> {
-        if (mottakerIder.isEmpty()) return emptyList()
-
+    fun finnMedStatus(status: Barnetrygdinformasjon.Status, innlesingId: UUID): List<Barnetrygdinformasjon> {
         return jdbcTemplate.query(
             """select *
                 | from barnetrygdinformasjon b
                 | join innlesing i on i.id = b.innlesingId::varchar
-                | where b.barnetrygdmottaker_id in (:mottakerIder)""".trimMargin(),
+                | where b.status = :status
+                | and b.innlesingId = :innlesingId
+                | order by b.created desc""".trimMargin(),
             mapOf(
-                "mottakerIder" to mottakerIder
+                "status" to status.dbValue(),
+                "innlesingId" to innlesingId,
             ),
             BarnetrygdinformasjonRowMapper()
         )
@@ -159,7 +152,7 @@ class BarnetrygdinformasjonRepository(
                 | where id in (
                 | select id 
                 | from barnetrygdinformasjon
-                | where status = 'Klar'
+                | where status = :status
                 | and lockId is null
                 | order by id asc
                 | fetch first :antall rows only for update skip locked)
@@ -168,6 +161,7 @@ class BarnetrygdinformasjonRepository(
                 "now" to now,
                 "antall" to antall,
                 "lockId" to lockId,
+                "status" to Barnetrygdinformasjon.Status.KLAR.dbValue(),
             ),
         )
         return jdbcTemplate.queryForList(
@@ -216,4 +210,12 @@ class BarnetrygdinformasjonRepository(
     data class Locked(val lockId: UUID, val data: List<Barnetrygdinformasjon>)
 
     class UgyldigBarnetrygdinformasjonException(msg: String) : RuntimeException(msg)
+}
+
+private fun Barnetrygdinformasjon.Status.dbValue(): String {
+    return when (this) {
+        Barnetrygdinformasjon.Status.KLAR -> "Klar"
+        Barnetrygdinformasjon.Status.SENDT -> "Sendt"
+        Barnetrygdinformasjon.Status.IKKE_SEND -> "Ikke send"
+    }
 }

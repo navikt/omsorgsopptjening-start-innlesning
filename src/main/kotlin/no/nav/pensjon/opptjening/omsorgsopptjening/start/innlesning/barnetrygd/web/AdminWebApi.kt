@@ -1,7 +1,9 @@
 package no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.web
 
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.Barnetrygdinformasjon
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.BarnetrygdmottakerService
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.web.dto.FeiletMottakerResponse
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.web.dto.BarnetrygdinformasjonIkkeSendResponse
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.web.dto.InnlesingResponse
 import no.nav.security.token.support.core.api.Protected
 import org.slf4j.Logger
@@ -147,9 +149,16 @@ class AdminWebApi(
     }
 
     @GetMapping("/start/innlesning/{innlesingId}/mottakere/feilede")
-    fun hentFeiledeMottakereMedInformasjon(@PathVariable innlesingId: UUID): ResponseEntity<List<FeiletMottakerResponse>> {
-        return barnetrygdmottakerService.hentFeiledeMottakereMedInformasjon(innlesingId)
-            .map { FeiletMottakerResponse.from(it.first, it.second) }
+    fun hentFeiledeMottakere(@PathVariable innlesingId: UUID): ResponseEntity<List<FeiletMottakerResponse>> {
+        return barnetrygdmottakerService.hentFeiledeMottakere(innlesingId)
+            .map { FeiletMottakerResponse.from(it) }
+            .let { ResponseEntity.ok(it) }
+    }
+
+    @GetMapping("/start/innlesning/{innlesingId}/barnetrygdinformasjon/ikke-send")
+    fun hentBarnetrygdinformasjonIkkeSend(@PathVariable innlesingId: UUID): ResponseEntity<List<BarnetrygdinformasjonIkkeSendResponse>> {
+        return barnetrygdmottakerService.hentBarnetrygdinformasjon(Barnetrygdinformasjon.Status.IKKE_SEND, innlesingId)
+            .map { BarnetrygdinformasjonIkkeSendResponse.from(it) }
             .let { ResponseEntity.ok(it) }
     }
 
