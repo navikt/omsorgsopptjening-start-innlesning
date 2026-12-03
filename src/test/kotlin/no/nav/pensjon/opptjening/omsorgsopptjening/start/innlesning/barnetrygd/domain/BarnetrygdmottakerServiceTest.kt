@@ -657,6 +657,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
         barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
         sendTilBestemService.sendTilBestem()
 
+
         assertThat(barnetrygdinformasjonRepository.finnAlle(innlesing.id).single().status).isEqualTo(Status.IKKE_SEND)
     }
 
