@@ -159,11 +159,7 @@ class BarnetrygdmottakerService(
             rådata = komplettert.rådata,
             correlationId = komplettert.barnetrygdmottaker.correlationId,
             innlesingId = komplettert.barnetrygdmottaker.innlesingId,
-            status = if (komplettert.feilinformasjon.isEmpty()) {
-                Barnetrygdinformasjon.Status.KLAR
-            } else {
-                Barnetrygdinformasjon.Status.IKKE_SEND
-            },
+            status = Barnetrygdinformasjon.Status.KLAR,
             opptjeningsAr = komplettert.barnetrygdmottaker.år
         )
     }
