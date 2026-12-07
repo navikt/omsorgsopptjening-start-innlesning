@@ -10,6 +10,7 @@ import no.nav.pensjon.opptjening.omsorgsopptjening.felles.serialize
 import no.nav.pensjon.opptjening.omsorgsopptjening.felles.serializeList
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.Barnetrygdinformasjon
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.Ident
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.endringshistorikk.HistorikkInnslagFactory
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.stereotype.Component
@@ -23,10 +24,12 @@ import kotlin.time.toJavaDuration
 @Component
 class BarnetrygdinformasjonRepository(
     private val jdbcTemplate: NamedParameterJdbcTemplate,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    private val historikkInnslagFactory: HistorikkInnslagFactory,
 ) {
     // TODO: vurdere å bruke "on conflict update" eller en annen mekanisme for å kunne reprossesere uten manuell sletting
     fun insert(barnetrygdinformasjon: Barnetrygdinformasjon) {
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.update(
             """insert into barnetrygdinformasjon(
                 |id,
@@ -40,7 +43,8 @@ class BarnetrygdinformasjonRepository(
                 |innlesingId,
                 |status,
                 |lockId,
-                |lockTime
+                |lockTime,
+                |endringshistorikk
             |) values (
                 |:id,
                 |:barnetrygdmottaker_id,
@@ -53,7 +57,8 @@ class BarnetrygdinformasjonRepository(
                 |:innlesingId,
                 |:status,
                 |:lockId,
-                |:lockTime)""".trimMargin(),
+                |:lockTime,
+                |to_jsonb(:endringshistorikk::jsonb))""".trimMargin(),
             mapOf<String, Any?>(
                 "id" to barnetrygdinformasjon.id,
                 "barnetrygdmottaker_id" to barnetrygdinformasjon.barnetrygdmottakerId,
@@ -66,7 +71,8 @@ class BarnetrygdinformasjonRepository(
                 "innlesingId" to barnetrygdinformasjon.innlesingId.toUUID(),
                 "status" to barnetrygdinformasjon.status.dbValue(),
                 "lockId" to null,
-                "lockTime" to null
+                "lockTime" to null,
+                "endringshistorikk" to historikkInnslag,
             )
         )
     }
@@ -92,20 +98,24 @@ class BarnetrygdinformasjonRepository(
     }
 
     fun frigi(locked: Locked) {
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.update(
-            """update barnetrygdinformasjon set lockId = null, lockTime = null where lockId = :lockId""",
+            """update barnetrygdinformasjon set lockId = null, lockTime = null, endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb) where lockId = :lockId""",
             mapOf<String, Any>(
                 "lockId" to locked.lockId,
+                "endringshistorikk" to historikkInnslag,
             )
         )
     }
 
     fun oppdaterStatus(barnetrygdinformasjon: Barnetrygdinformasjon) {
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.update(
-            """update barnetrygdinformasjon set status = :status where id = :id""",
+            """update barnetrygdinformasjon set status = :status, endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb) where id = :id""",
             mapOf<String, Any>(
                 "status" to barnetrygdinformasjon.status.dbValue(),
-                "id" to barnetrygdinformasjon.id
+                "id" to barnetrygdinformasjon.id,
+                "endringshistorikk" to historikkInnslag,
             )
         )
     }
@@ -147,8 +157,9 @@ class BarnetrygdinformasjonRepository(
      */
     fun finnNesteKlarTilBehandling(lockId: UUID, antall: Int): List<UUID> {
         val now = Instant.now(clock).toString()
-        val updateCount = jdbcTemplate.update(
-            """update barnetrygdinformasjon set lockId = :lockId, lockTime = :now::timestamptz
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
+        jdbcTemplate.update(
+            """update barnetrygdinformasjon set lockId = :lockId, lockTime = :now::timestamptz, endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb)
                 | where id in (
                 | select id 
                 | from barnetrygdinformasjon
@@ -162,6 +173,7 @@ class BarnetrygdinformasjonRepository(
                 "antall" to antall,
                 "lockId" to lockId,
                 "status" to Barnetrygdinformasjon.Status.KLAR.dbValue(),
+                "endringshistorikk" to historikkInnslag,
             ),
         )
         return jdbcTemplate.queryForList(
@@ -175,11 +187,13 @@ class BarnetrygdinformasjonRepository(
 
     fun frigiGamleLåser(): Int {
         val oneHourAgo = Instant.now(clock).minus(1.hours.toJavaDuration()).toString()
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         return jdbcTemplate.update(
-            """update barnetrygdinformasjon set lockId = null, lockTime = null 
+            """update barnetrygdinformasjon set lockId = null, lockTime = null, endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb) 
             |where lockId is not null and lockTime < :oneHourAgo::timestamptz""".trimMargin(),
             mapOf<String, Any>(
-                "oneHourAgo" to oneHourAgo
+                "oneHourAgo" to oneHourAgo,
+                "endringshistorikk" to historikkInnslag,
             )
         )
     }

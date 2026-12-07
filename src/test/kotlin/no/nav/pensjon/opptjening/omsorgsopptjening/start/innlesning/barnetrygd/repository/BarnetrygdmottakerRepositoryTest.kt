@@ -10,8 +10,11 @@ import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.d
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.PersonId
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.Personidentifikator
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.År
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.endringshistorikk.HistorikkInnslag
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.endringshistorikk.HistorikkInnslagFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.given
 import org.mockito.kotlin.willReturnConsecutively
@@ -40,6 +43,22 @@ class BarnetrygdmottakerRepositoryTest : SpringContextTest.NoKafka() {
 
     @MockitoBean
     private lateinit var clock: Clock
+
+    // Mocker historikkInnslagFactory så den ikke påvirker antall kall til clock.instant().
+    @MockitoBean
+    private lateinit var historikkInnslagFactory: HistorikkInnslagFactory
+
+    @BeforeEach
+    fun setupHistorikkInnslagFactory() {
+        // Mock historikkInnslagFactory så den ikke endrere kall mot clock
+        given(historikkInnslagFactory.create()).willReturn(
+            HistorikkInnslag(
+                utfortAv = "TEST",
+                tidspunkt = Instant.parse("2026-12-07T08:00:00Z"),
+                appVersjon = "test",
+            )
+        )
+    }
 
     @Test
     fun `barnetrygdmottakere havner i karantene i 5 timer dersom de havner i status retry`() {

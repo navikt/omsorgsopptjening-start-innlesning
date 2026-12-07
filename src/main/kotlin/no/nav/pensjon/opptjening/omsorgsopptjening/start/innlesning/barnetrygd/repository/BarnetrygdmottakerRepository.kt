@@ -9,6 +9,7 @@ import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.d
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.Barnetrygdmottaker
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.Ident
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.Personidentifikator
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.endringshistorikk.HistorikkInnslagFactory
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.repository.PersonSerialization.toJson
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.repository.PersonSerialization.toPerson
 import org.jetbrains.annotations.TestOnly
@@ -27,7 +28,8 @@ import kotlin.time.toJavaDuration
 @Component
 class BarnetrygdmottakerRepository(
     private val jdbcTemplate: NamedParameterJdbcTemplate,
-    private val clock: Clock = Clock.systemUTC()
+    private val clock: Clock = Clock.systemUTC(),
+    private val historikkInnslagFactory: HistorikkInnslagFactory,
 ) {
     @TestOnly
     //TODO ikke bruk denne
@@ -37,9 +39,10 @@ class BarnetrygdmottakerRepository(
     }
 
     fun insertBatch(barnetrygdmottaker: List<Barnetrygdmottaker.Transient>) {
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.batchUpdate(
-            """insert into barnetrygdmottaker (ident, correlation_id, innlesing_id, status_type, karantene_til, statushistorikk)
-             | values (:ident, :correlation_id, :innlesing_id, :status_type, :karantene_til::timestamptz, to_jsonb(:statushistorikk::jsonb))""".trimMargin(),
+            """insert into barnetrygdmottaker (ident, correlation_id, innlesing_id, status_type, karantene_til, statushistorikk, endringshistorikk)
+             | values (:ident, :correlation_id, :innlesing_id, :status_type, :karantene_til::timestamptz, to_jsonb(:statushistorikk::jsonb), to_jsonb(:endringshistorikk::jsonb))""".trimMargin(),
             barnetrygdmottaker
                 .map {
                     mapOf(
@@ -52,6 +55,7 @@ class BarnetrygdmottakerRepository(
                             else -> null
                         },
                         "statushistorikk" to it.statushistorikk.serializeList(),
+                        "endringshistorikk" to historikkInnslag,
                     )
                 }.toTypedArray()
         )
@@ -59,11 +63,13 @@ class BarnetrygdmottakerRepository(
 
 
     fun updateStatus(barnetrygdmottaker: Barnetrygdmottaker.Mottatt) {
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.update(
             """update barnetrygdmottaker 
                 |set statushistorikk = to_jsonb(:statushistorikk::jsonb) ,
                 | status_type = :status_type,
-                | karantene_til = :karantene_til::timestamptz
+                | karantene_til = :karantene_til::timestamptz,
+                | endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb)
                 | where id = :id""".trimMargin(),
             MapSqlParameterSource(
                 mapOf<String, Any?>(
@@ -74,22 +80,26 @@ class BarnetrygdmottakerRepository(
                         else -> null
                     },
                     "statushistorikk" to barnetrygdmottaker.statushistorikk.serializeList(),
+                    "endringshistorikk" to historikkInnslag,
                 ),
             ),
         )
     }
 
     fun updatePersonIdent(barnetrygdmottaker: Barnetrygdmottaker.Mottatt) {
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.update(
             """update barnetrygdmottaker set 
             | personid_gjeldende = :personid_gjeldende,
-            | personid_historikk = :personid_historikk::jsonb
+            | personid_historikk = :personid_historikk::jsonb,
+            | endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb)
             | where id = :id""".trimMargin(),
             MapSqlParameterSource(
                 mapOf<String, Any?>(
                     "id" to barnetrygdmottaker.id,
                     "personid_gjeldende" to barnetrygdmottaker.personId?.fnr?.value,
                     "personid_historikk" to barnetrygdmottaker.personId?.toJson(),
+                    "endringshistorikk" to historikkInnslag,
                 )
             )
         )
@@ -109,10 +119,12 @@ class BarnetrygdmottakerRepository(
     }
 
     fun frigi(locked: Locked) {
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.update(
-            """update barnetrygdmottaker set lockId = null, lockTime = null where lockId = :lockId""",
+            """update barnetrygdmottaker set lockId = null, lockTime = null, endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb) where lockId = :lockId""",
             mapOf<String, Any>(
                 "lockId" to locked.lockId,
+                "endringshistorikk" to historikkInnslag,
             )
         )
     }
@@ -164,8 +176,9 @@ class BarnetrygdmottakerRepository(
      */
     fun finnNesteKlarTilBehandling(lockId: UUID, innlesingId: InnlesingId, antall: Int): List<UUID> {
         val now = Instant.now(clock).toString()
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.update(
-            """update barnetrygdmottaker set lockId = :lockId, lockTime = :now::timestamptz
+            """update barnetrygdmottaker set lockId = :lockId, lockTime = :now::timestamptz, endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb)
                 | where id in (
                 | select id 
                 | from barnetrygdmottaker
@@ -180,6 +193,7 @@ class BarnetrygdmottakerRepository(
                 "innlesingId" to innlesingId.toUUID().toString(),
                 "antall" to antall,
                 "lockId" to lockId,
+                "endringshistorikk" to historikkInnslag,
             ),
         )
 
@@ -194,9 +208,10 @@ class BarnetrygdmottakerRepository(
 
     fun finnNesteForRetry(lockId: UUID, innlesingId: InnlesingId, antall: Int): List<UUID> {
         val now = Instant.now(clock).toString()
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.update(
             """update barnetrygdmottaker
-               |set lockId = :lockId, lockTime = :now::timestamptz
+               |set lockId = :lockId, lockTime = :now::timestamptz, endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb)
                |where id in (
                |select id
                | from barnetrygdmottaker
@@ -213,6 +228,7 @@ class BarnetrygdmottakerRepository(
                 "innlesingId" to innlesingId.toUUID().toString(),
                 "antall" to antall,
                 "lockId" to lockId,
+                "endringshistorikk" to historikkInnslag,
             ),
         )
         return jdbcTemplate.queryForList(
@@ -260,45 +276,52 @@ class BarnetrygdmottakerRepository(
 
     fun oppdaterFeiledeRaderTilKlar(innlesingId: UUID): Int {
         val nyStatus = serialize(Barnetrygdmottaker.Status.Klar())
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         return jdbcTemplate.update(
             //language=postgres-psql
             """
             update barnetrygdmottaker 
              set statushistorikk = statushistorikk || (:nyStatus::jsonb),
-             status_type = 'Klar'
+             status_type = 'Klar',
+             endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb)
              where innlesing_id = :innlesingId and status_type = 'Feilet'
         """.trimIndent(),
             mapOf<String, Any>(
-                "nyStatus" to nyStatus,
-                "innlesingId" to innlesingId.toString(),
+               "nyStatus" to nyStatus,
+               "innlesingId" to innlesingId.toString(),
+               "endringshistorikk" to historikkInnslag,
             )
         )
     }
 
     fun frigiGamleLåser(): Int {
         val oneHourAgo = Instant.now(clock).minus(1.hours.toJavaDuration()).toString()
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         return jdbcTemplate.update(
-            """update barnetrygdmottaker set lockId = null, lockTime = null 
-            |where lockId is not null and lockTime < :oneHourAgo::timestamptz""".trimMargin(),
+            """update barnetrygdmottaker set lockId = null, lockTime = null, endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb)
+               |where lockId is not null and lockTime < :oneHourAgo::timestamptz""".trimMargin(),
             mapOf<String, Any>(
-                "oneHourAgo" to oneHourAgo
+               "oneHourAgo" to oneHourAgo,
+               "endringshistorikk" to historikkInnslag,
             )
         )
     }
 
     fun lagre(barnetrygdEndring: List<BarnetrygdEndring>) {
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.batchUpdate(
-            """insert into barnetrygd_endring (ident, vedtakstidspunkt, endringstidspunkt, sekvensnummer, opprettet)
-             | values (:ident, :vedtakstidspunkt::timestamp, :endringstidspunkt, :sekvensnummer, :opprettet::timestamptz)
+            """insert into barnetrygd_endring (ident, vedtakstidspunkt, endringstidspunkt, sekvensnummer, opprettet, endringshistorikk)
+             | values (:ident, :vedtakstidspunkt::timestamp, :endringstidspunkt, :sekvensnummer, :opprettet::timestamptz, to_jsonb(:endringshistorikk::jsonb))
              | on conflict (sekvensnummer) do nothing""".trimMargin(),
             barnetrygdEndring
-                .map {
+               .map {
                     mapOf(
                         "ident" to it.ident.value,
                         "vedtakstidspunkt" to it.vedtakstidspunkt,
                         "endringstidspunkt" to it.endringstidspunkt,
                         "sekvensnummer" to it.sekvensnummer,
-                        "opprettet" to Instant.now(clock).toString()
+                        "opprettet" to Instant.now(clock).toString(),
+                        "endringshistorikk" to historikkInnslag,
                     )
                 }.toTypedArray()
         )

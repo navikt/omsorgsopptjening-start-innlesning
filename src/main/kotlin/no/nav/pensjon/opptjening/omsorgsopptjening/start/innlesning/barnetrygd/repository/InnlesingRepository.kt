@@ -3,6 +3,7 @@ package no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.
 import no.nav.pensjon.opptjening.omsorgsopptjening.felles.InnlesingId
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.BarnetrygdInnlesing
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.År
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.endringshistorikk.HistorikkInnslagFactory
 import org.springframework.jdbc.core.RowMapper
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
@@ -14,16 +15,19 @@ import java.util.UUID
 @Component
 class InnlesingRepository(
     private val jdbcTemplate: NamedParameterJdbcTemplate,
+    private val historikkInnslagFactory: HistorikkInnslagFactory,
 ) {
     fun bestilt(innlesing: BarnetrygdInnlesing.Bestilt): BarnetrygdInnlesing {
         val keyHolder = GeneratedKeyHolder()
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.update(
-            """insert into innlesing (id, år, forespurt_tidspunkt) values (:id, :ar, :forespurt_tidspunkt::timestamptz)""",
+            """insert into innlesing (id, år, forespurt_tidspunkt, endringshistorikk) values (:id, :ar, :forespurt_tidspunkt::timestamptz, to_jsonb(:endringshistorikk::jsonb))""",
             MapSqlParameterSource(
                 mapOf<String, Any>(
                     "id" to innlesing.id.toString(),
                     "ar" to innlesing.år.value,
-                    "forespurt_tidspunkt" to innlesing.forespurtTidspunkt.toString()
+                    "forespurt_tidspunkt" to innlesing.forespurtTidspunkt.toString(),
+                    "endringshistorikk" to historikkInnslag,
                 ),
             ),
             keyHolder
@@ -32,12 +36,14 @@ class InnlesingRepository(
     }
 
     fun start(startet: BarnetrygdInnlesing.Startet): BarnetrygdInnlesing {
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.update(
-            """update innlesing set start_tidspunkt = :start_tidspunkt::timestamptz, forventet_antall_identiteter = :forventet_antall_identiteter where id = :id""",
+            """update innlesing set start_tidspunkt = :start_tidspunkt::timestamptz, forventet_antall_identiteter = :forventet_antall_identiteter, endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb) where id = :id""",
             MapSqlParameterSource(
                 mapOf<String, Any>(
                     "id" to startet.id.toString(),
                     "start_tidspunkt" to startet.startTidspunkt.toString(),
+                    "endringshistorikk" to historikkInnslag,
                 ).let {
                     if (startet.forventetAntallIdentiteter == null) it
                     else it.plus("forventet_antall_identiteter" to (startet.forventetAntallIdentiteter))
@@ -49,12 +55,14 @@ class InnlesingRepository(
     }
 
     fun fullført(ferdig: BarnetrygdInnlesing.Ferdig): BarnetrygdInnlesing {
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.update(
-            """update innlesing set ferdig_tidspunkt = :ferdig_tidspunkt::timestamptz where id = :id""",
+            """update innlesing set ferdig_tidspunkt = :ferdig_tidspunkt::timestamptz, endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb) where id = :id""",
             MapSqlParameterSource(
                 mapOf<String, Any>(
                     "id" to ferdig.id.toString(),
-                    "ferdig_tidspunkt" to ferdig.ferdigTidspunkt.toString()
+                    "ferdig_tidspunkt" to ferdig.ferdigTidspunkt.toString(),
+                    "endringshistorikk" to historikkInnslag,
                 ),
             ),
         )
