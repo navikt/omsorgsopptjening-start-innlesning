@@ -10,6 +10,8 @@ import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.d
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.repository.InnlesingRepository
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.repository.BarnetrygdmottakerRepository
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.databasecontainer.PostgresqlTestContainer
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.endringshistorikk.HistorikkInnslag
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.endringshistorikk.HistorikkInnslagFactory
 import org.assertj.core.api.Assertions.assertThat
 import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.*
@@ -37,10 +39,15 @@ object StatusServiceTest : SpringContextTest.NoKafka() {
                 .locations("classpath:db/migration")
                 .load()
         flyway.migrate()
-        innlesingRepository =
-            InnlesingRepository(NamedParameterJdbcTemplate(statusDataSource))
-        mottakerRepository =
-            BarnetrygdmottakerRepository(NamedParameterJdbcTemplate(statusDataSource))
+
+        innlesingRepository = InnlesingRepository(
+            jdbcTemplate = NamedParameterJdbcTemplate(statusDataSource),
+            historikkInnslagFactory = HistorikkInnslagTestFactory()
+        )
+        mottakerRepository = BarnetrygdmottakerRepository(
+            jdbcTemplate = NamedParameterJdbcTemplate(statusDataSource),
+            historikkInnslagFactory = HistorikkInnslagTestFactory()
+        )
         statusService = StatusService(innlesingRepository, mottakerRepository)
     }
 
@@ -236,4 +243,9 @@ object StatusServiceTest : SpringContextTest.NoKafka() {
             .extracting("feil")
             .isEqualTo("Alle mottakere er ikke prosessert")
     }
+}
+
+private class HistorikkInnslagTestFactory : HistorikkInnslagFactory {
+    override fun create(): HistorikkInnslag =
+        HistorikkInnslag(utfortAv = "SYSTEM", tidspunkt = Instant.now())
 }
