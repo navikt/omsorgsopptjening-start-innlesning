@@ -4,23 +4,23 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
-val domeneVersion = "2.1.103"
+val domeneVersion = "2.1.104"
 val azureAdClient = "0.0.7"
 val logbackEncoderVersion = "9.0"
-val flywayCoreVersion = "13.12.1"
+val flywayCoreVersion = "13.13.0"
 val wiremockVersion = "3.13.2"
 val mockitoVersion = "6.4.0"
-val unleashVersion = "12.3.2"
-val navTokenSupportVersion = "7.0.1"
-val jsonUnitVersion = "6.4.0"
+val unleashVersion = "12.3.3"
+val navTokenSupportVersion = "7.1.1"
+val jsonUnitVersion = "6.4.1"
 val testcontainersVersion = "1.21.4"
 val guavaVersion = "33.8.0-jre"
 
 plugins {
-    val kotlinVersion = "2.4.21"
+    val kotlinVersion = "2.5.0"
     id("org.jetbrains.kotlin.jvm") version kotlinVersion
     id("org.jetbrains.kotlin.plugin.spring") version kotlinVersion
-    id("org.springframework.boot") version "4.1.2"
+    id("org.springframework.boot") version "4.2.0"
     id("io.github.ben-manes.versions") version "0.67.0"
 }
 
