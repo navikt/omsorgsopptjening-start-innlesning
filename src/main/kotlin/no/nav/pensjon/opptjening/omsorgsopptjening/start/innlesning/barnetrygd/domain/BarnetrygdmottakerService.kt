@@ -9,6 +9,7 @@ import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.r
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.unleash.NavUnleashConfig
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.unleash.UnleashWrapper
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.config.NaisCluster
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.metrics.Metrikker
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
@@ -26,6 +27,7 @@ class BarnetrygdmottakerService(
     private val kompletteringsService: KompletteringsService,
     private val cluster: NaisCluster,
     private val unleash: UnleashWrapper,
+    private val metrikker: Metrikker,
 ) {
     companion object {
         private val log = LoggerFactory.getLogger(BarnetrygdmottakerService::class.java)
@@ -106,10 +108,11 @@ class BarnetrygdmottakerService(
                     val time1 = System.currentTimeMillis()
                     val komplettert = kompletteringsService.kompletter(barnetrygdmottakerUtenPdlData)
                     val time2 = System.currentTimeMillis()
-
-                    barnetrygdinformasjonRepository.insert(
-                        toBarnetrygdinformasjon(komplettert)
-                    )
+                    if (barnetrygdmottaker.status is Barnetrygdmottaker.Status.Restart) {
+                        barnetrygdinformasjonRepository.upsert(toBarnetrygdinformasjon(komplettert))
+                    } else {
+                        barnetrygdinformasjonRepository.insert(toBarnetrygdinformasjon(komplettert))
+                    }
                     val time3 = System.currentTimeMillis()
                     barnetrygdmottakerRepository.updatePersonIdent(komplettert.barnetrygdmottaker)
                     val time4 = System.currentTimeMillis()
@@ -202,6 +205,13 @@ class BarnetrygdmottakerService(
                     }
                 }
 
+                is Barnetrygdmottaker.Status.Restart -> {
+                    mottatt.stoppet(melding = melding).let {
+                        barnetrygdmottakerRepository.updateStatus(it)
+                        StoppResultat.STOPPET
+                    }
+                }
+
                 is Barnetrygdmottaker.Status.Retry -> {
                     mottatt.stoppet(melding = melding).let {
                         barnetrygdmottakerRepository.updateStatus(it)
@@ -217,29 +227,12 @@ class BarnetrygdmottakerService(
     fun avslutt(id: UUID, melding: String): AvsluttResultat {
         return barnetrygdmottakerRepository.find(id)?.let { mottatt ->
             when (mottatt.status) {
-                is Barnetrygdmottaker.Status.Feilet -> {
-                    mottatt.avsluttet(melding = melding).let {
-                        barnetrygdmottakerRepository.updateStatus(it)
-                        AvsluttResultat.AVSLUTTET
-                    }
-                }
-
                 is Barnetrygdmottaker.Status.Avsluttet -> AvsluttResultat.ALLEREDE_AVSLUTTET
                 is Barnetrygdmottaker.Status.Ferdig -> AvsluttResultat.ALLEREDE_FERDIG
-                is Barnetrygdmottaker.Status.Klar -> {
-                    mottatt.avsluttet(melding = melding).let {
-                        barnetrygdmottakerRepository.updateStatus(it)
-                        AvsluttResultat.AVSLUTTET
-                    }
-                }
-
-                is Barnetrygdmottaker.Status.Retry -> {
-                    mottatt.avsluttet(melding = melding).let {
-                        barnetrygdmottakerRepository.updateStatus(it)
-                        AvsluttResultat.AVSLUTTET
-                    }
-                }
-
+                is Barnetrygdmottaker.Status.Feilet,
+                is Barnetrygdmottaker.Status.Klar,
+                is Barnetrygdmottaker.Status.Restart,
+                is Barnetrygdmottaker.Status.Retry,
                 is Barnetrygdmottaker.Status.Stoppet -> {
                     mottatt.avsluttet(melding = melding).let {
                         barnetrygdmottakerRepository.updateStatus(it)
@@ -250,26 +243,22 @@ class BarnetrygdmottakerService(
         } ?: AvsluttResultat.IKKE_FUNNET
     }
 
-    fun restart(id: UUID): RestartResultat {
-        fun restart(
-            mottatt: Barnetrygdmottaker.Mottatt,
-        ): RestartResultat {
-            return mottatt.klar().let {
-                barnetrygdmottakerRepository.updateStatus(it)
-                RestartResultat.RESTARTET
-            }
-        }
-        return barnetrygdmottakerRepository.find(id)?.let { mottatt ->
+    fun restart(id: UUID, melding: String): RestartResultat =
+        barnetrygdmottakerRepository.find(id)?.let { mottatt ->
             when (mottatt.status) {
-                is Barnetrygdmottaker.Status.Feilet -> restart(mottatt)
-                is Barnetrygdmottaker.Status.Avsluttet -> restart(mottatt)
-                is Barnetrygdmottaker.Status.Ferdig -> restart(mottatt)
                 is Barnetrygdmottaker.Status.Klar -> RestartResultat.IKKE_NODVENDIG
-                is Barnetrygdmottaker.Status.Retry -> restart(mottatt)
-                is Barnetrygdmottaker.Status.Stoppet -> restart(mottatt)
+                is Barnetrygdmottaker.Status.Restart -> RestartResultat.IKKE_NODVENDIG
+                is Barnetrygdmottaker.Status.Feilet,
+                is Barnetrygdmottaker.Status.Avsluttet,
+                is Barnetrygdmottaker.Status.Ferdig,
+                is Barnetrygdmottaker.Status.Retry,
+                is Barnetrygdmottaker.Status.Stoppet -> {
+                    barnetrygdmottakerRepository.updateStatus(mottatt.restart(melding))
+                    metrikker.tellRestart()
+                    RestartResultat.RESTARTET
+                }
             }
         } ?: RestartResultat.IKKE_FUNNET
-    }
 
 
     enum class StoppResultat {

@@ -116,11 +116,16 @@ class AdminWebApi(
             return ResponseEntity.badRequest().body("Ingen uuid'er oppgitt")
         }
 
+        val begrunnelseTrimmet = begrunnelse?.trim()
+        if (begrunnelseTrimmet.isNullOrEmpty()) {
+            return ResponseEntity.badRequest().body("begrunnelse er påkrevd for restart")
+        }
+
         try {
             val responsStrenger =
                 uuids.map { id ->
                     try {
-                        val resultat = barnetrygdmottakerService.restart(id)
+                        val resultat = barnetrygdmottakerService.restart(id, begrunnelseTrimmet)
                         "$id: $resultat"
                     } catch (ex: Throwable) {
                         secureLog.info("Fikk exception under restart av oppgave", ex)

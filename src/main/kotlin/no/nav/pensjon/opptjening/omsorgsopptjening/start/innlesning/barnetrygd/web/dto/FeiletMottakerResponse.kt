@@ -24,6 +24,7 @@ data class FeiletMottakerResponse(
 private fun Barnetrygdmottaker.Status.navn(): String {
     return when (this) {
         is Barnetrygdmottaker.Status.Klar -> "Klar"
+        is Barnetrygdmottaker.Status.Restart -> "Restart"
         is Barnetrygdmottaker.Status.Ferdig -> "Ferdig"
         is Barnetrygdmottaker.Status.Retry -> "Retry"
         is Barnetrygdmottaker.Status.Avsluttet -> "Avsluttet"

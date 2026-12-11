@@ -109,11 +109,9 @@ class BarnetrygdmottakerRepository(
         val lockId = UUID.randomUUID()
         val id: List<UUID> =
             finnNesteKlarTilBehandling(lockId, innlesingId, antall).ifEmpty {
-                finnNesteForRetry(
-                    lockId,
-                    innlesingId,
-                    antall
-                )
+                finnNesteForRetry(lockId, innlesingId, antall).ifEmpty {
+                    finnNesteRestart(lockId, innlesingId, antall)
+                }
             }
         return Locked(lockId, id.map { find(it)!! })
     }
@@ -240,6 +238,45 @@ class BarnetrygdmottakerRepository(
         ).filterNotNull()
     }
 
+    // Restart-rader plukkes ikke hvis tilknyttet barnetrygdinformasjon er i send-løypa (KLAR) eller allerede låst.
+    fun finnNesteRestart(lockId: UUID, innlesingId: InnlesingId, antall: Int): List<UUID> {
+        val now = Instant.now(clock).toString()
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
+        jdbcTemplate.update(
+            """update barnetrygdmottaker set lockId = :lockId, lockTime = :now::timestamptz, endringshistorikk = endringshistorikk || to_jsonb(:endringshistorikk::jsonb)
+                | where id in (
+                | select b.id
+                | from barnetrygdmottaker b
+                | where b.status_type = 'Restart'
+                | and b.innlesing_id = :innlesingId
+                | and b.lockId is null
+                | and not exists (
+                |   select 1
+                |   from barnetrygdinformasjon bi
+                |   where bi.barnetrygdmottaker_id = b.id
+                |   and (bi.lockId is not null or bi.status = 'Klar')
+                | )
+                | order by b.id asc
+                | fetch first :antall rows only for update skip locked)
+            """.trimMargin(),
+            mapOf(
+                "now" to now,
+                "innlesingId" to innlesingId.toUUID().toString(),
+                "antall" to antall,
+                "lockId" to lockId,
+                "endringshistorikk" to historikkInnslag,
+            ),
+        )
+
+        return jdbcTemplate.queryForList(
+            """select id from barnetrygdmottaker where lockId = :lockId""".trimMargin(),
+            mapOf(
+                "lockId" to lockId
+            ),
+            UUID::class.java
+        ).filterNotNull()
+    }
+
     fun finnAntallMottakereMedStatusForInnlesing(
         kclass: KClass<*>,
         innlesingId: InnlesingId
@@ -356,6 +393,7 @@ class BarnetrygdmottakerRepository(
             is Barnetrygdmottaker.Status.Feilet -> "Feilet"
             is Barnetrygdmottaker.Status.Ferdig -> "Ferdig"
             is Barnetrygdmottaker.Status.Klar -> "Klar"
+            is Barnetrygdmottaker.Status.Restart -> "Restart"
             is Barnetrygdmottaker.Status.Retry -> "Retry"
             is Barnetrygdmottaker.Status.Avsluttet -> "Avsluttet"
             is Barnetrygdmottaker.Status.Stoppet -> "Stoppet"

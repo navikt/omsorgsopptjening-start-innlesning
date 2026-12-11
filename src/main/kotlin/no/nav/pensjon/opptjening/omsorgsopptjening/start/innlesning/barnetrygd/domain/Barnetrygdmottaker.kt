@@ -58,16 +58,8 @@ sealed class Barnetrygdmottaker {
             return copy(statushistorikk = statushistorikk + status.stoppet(melding))
         }
 
-        fun klar(): Mottatt {
-            return copy(statushistorikk = statushistorikk + status.klar())
-        }
-
-        fun klar(melding: String): Mottatt {
-            return if (status is Status.Klar) {
-                this
-            } else {
-                copy(statushistorikk = statushistorikk + status.klar())
-            }
+        fun restart(melding: String): Mottatt {
+            return copy(statushistorikk = statushistorikk + status.restart(melding))
         }
 
         fun withPerson(personId: PersonId): Mottatt {
@@ -94,12 +86,12 @@ sealed class Barnetrygdmottaker {
             throw IllegalArgumentException("Kan ikke gå fra status:${this::class.java} til Avsluttet")
         }
 
-        open fun klar(): Status {
-            throw IllegalArgumentException("Kan ikke gå fra status:${this::class.java} til Klar")
-        }
-
         open fun stoppet(melding: String): Status {
             throw IllegalArgumentException("Kan ikke gå fra status:${this::class.java} til Stoppet")
+        }
+
+        open fun restart(melding: String): Status {
+            throw IllegalArgumentException("Kan ikke gå fra status:${this::class.java} til Restart")
         }
 
         @JsonTypeName("Klar")
@@ -123,12 +115,34 @@ sealed class Barnetrygdmottaker {
             }
         }
 
+        @JsonTypeName("Restart")
+        data class Restart(
+            val tidspunkt: Instant = Instant.now(),
+            val begrunnelse: String
+        ) : Status() {
+            override fun ferdig(): Ferdig {
+                return Ferdig()
+            }
+
+            override fun retry(melding: String): Status {
+                return Retry(melding = melding)
+            }
+
+            override fun avsluttet(melding: String): Status {
+                return Avsluttet(begrunnelse = melding)
+            }
+
+            override fun stoppet(melding: String): Status {
+                return Stoppet(begrunnelse = melding)
+            }
+        }
+
         @JsonTypeName("Ferdig")
         data class Ferdig(
             val tidspunkt: Instant = Instant.now(),
         ) : Status() {
-            override fun klar(): Status {
-                return Klar() // TODO: finne på en bedre/tryggere måte å støtte rekjøring
+            override fun restart(melding: String): Status {
+                return Restart(begrunnelse = melding)
             }
         }
 
@@ -172,8 +186,8 @@ sealed class Barnetrygdmottaker {
                 return Stoppet(begrunnelse = melding)
             }
 
-            override fun klar(): Status {
-                return Klar()
+            override fun restart(melding: String): Status {
+                return Restart(begrunnelse = melding)
             }
         }
 
@@ -181,7 +195,11 @@ sealed class Barnetrygdmottaker {
         data class Avsluttet(
             val tidspunkt: Instant = Instant.now(),
             val begrunnelse: String,
-        ) : Status()
+        ) : Status() {
+            override fun restart(melding: String): Status {
+                return Restart(begrunnelse = melding)
+            }
+        }
 
         @JsonTypeName("Stoppet")
         data class Stoppet(
@@ -192,8 +210,8 @@ sealed class Barnetrygdmottaker {
                 return Avsluttet(begrunnelse = melding)
             }
 
-            override fun klar(): Status {
-                return Klar()
+            override fun restart(melding: String): Status {
+                return Restart(begrunnelse = melding)
             }
         }
 
@@ -209,8 +227,8 @@ sealed class Barnetrygdmottaker {
                 return Stoppet(begrunnelse = melding)
             }
 
-            override fun klar(): Status {
-                return Klar()
+            override fun restart(melding: String): Status {
+                return Restart(begrunnelse = melding)
             }
         }
     }
