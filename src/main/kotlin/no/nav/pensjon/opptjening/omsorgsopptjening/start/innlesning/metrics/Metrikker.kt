@@ -23,6 +23,7 @@ class Metrikker(private val registry: MeterRegistry) {
     private val antallSendtTilBestem = registry.counter("barnetrygdinformasjon", "antall", "sendt")
 
     private val antallKlar = registry.counter("barnetrygdmottaker", "status", "klar")
+    private val antallRestart = registry.counter("barnetrygdmottaker", "status", "restart")
     private val antallFerdig = registry.counter("barnetrygdmottaker", "status", "ferdig")
     private val antallRetry = registry.counter("barnetrygdmottaker", "status", "retry")
     private val antallFeilet = registry.counter("barnetrygdmottaker", "status", "feilet")
@@ -48,6 +49,7 @@ class Metrikker(private val registry: MeterRegistry) {
                 is Barnetrygdmottaker.Status.Feilet -> antallFeilet.increment()
                 is Barnetrygdmottaker.Status.Ferdig -> antallFerdig.increment()
                 is Barnetrygdmottaker.Status.Klar -> antallKlar.increment()
+                is Barnetrygdmottaker.Status.Restart -> antallRestart.increment()
                 is Barnetrygdmottaker.Status.Retry -> antallRetry.increment()
                 is Barnetrygdmottaker.Status.Avsluttet -> antallAvsluttet.increment()
                 is Barnetrygdmottaker.Status.Stoppet -> antallStoppet.increment()
@@ -80,6 +82,10 @@ class Metrikker(private val registry: MeterRegistry) {
 
     fun tellSendtTilBestem(antall: Int) {
         antallSendtTilBestem.increment(antall.toDouble())
+    }
+
+    fun tellRestart() {
+        antallRestart.increment()
     }
 
     fun tellEndringer(barnetrygdEndringer: List<BarnetrygdEndring>) {

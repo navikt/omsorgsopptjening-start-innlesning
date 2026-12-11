@@ -186,14 +186,51 @@ class AdministrasjonsTest : SpringContextTest.NoKafka() {
         }!!
         assertThat(barnetrygdmottaker.status).isInstanceOf(Barnetrygdmottaker.Status.Feilet::class.java)
 
-        val restartResultat = barnetrygdmottakerService.restart(barnetrygdmottaker.id)
+        val restartResultat = barnetrygdmottakerService.restart(id = barnetrygdmottaker.id, melding = "melding")
         assertThat(restartResultat).isEqualTo(BarnetrygdmottakerService.RestartResultat.RESTARTET)
         barnetrygdmottakerRepository.find(barnetrygdmottaker.id).let {
             assertThat(it).isNotNull()
-            assertThat(it!!.status).isInstanceOf(Barnetrygdmottaker.Status.Klar::class.java)
+            assertThat(it!!.status).isInstanceOf(Barnetrygdmottaker.Status.Restart::class.java)
         }
     }
 
+    @Test
+    fun `vil ikke restarte en melding som allerede er klar`() {
+        val innlesing = lagreFullførtInnlesing()
+        val barnetrygdmottaker = lagreBarnetrygdMottaker(innlesing)
+
+        val restartResultat = barnetrygdmottakerService.restart(id = barnetrygdmottaker.id, melding = "melding")
+
+        assertThat(restartResultat).isEqualTo(BarnetrygdmottakerService.RestartResultat.IKKE_NODVENDIG)
+        barnetrygdmottakerRepository.find(barnetrygdmottaker.id).let {
+            assertThat(it).isNotNull()
+            assertThat(it!!.status).isInstanceOf(Barnetrygdmottaker.Status.Klar::class.java)
+            assertThat(it.statushistorikk).hasSize(1)
+        }
+    }
+
+    @Test
+    fun `vil ikke restarte en melding som allerede er restartet`() {
+        val innlesing = lagreFullførtInnlesing()
+        val mottakerId = lagreBarnetrygdMottaker(innlesing).retry("Feilet").retry("").retry("").retry("").let {
+            barnetrygdmottakerRepository.updateStatus(it)
+            it.id
+        }
+
+        val restart1 = barnetrygdmottakerService.restart(id = mottakerId, melding = "Første restart")
+        assertThat(restart1).isEqualTo(BarnetrygdmottakerService.RestartResultat.RESTARTET)
+
+        val restart2 = barnetrygdmottakerService.restart(id = mottakerId, melding = "Andre restart")
+        assertThat(restart2).isEqualTo(BarnetrygdmottakerService.RestartResultat.IKKE_NODVENDIG)
+
+        val mottaker = barnetrygdmottakerRepository.find(mottakerId)
+
+        assertThat(mottaker).isNotNull()
+        assertThat(mottaker!!.statushistorikk).hasSize(6)
+        assertThat(mottaker.status).isInstanceOfSatisfying(Barnetrygdmottaker.Status.Restart::class.java) { restartStatus ->
+            assertThat(restartStatus.begrunnelse).isEqualTo("Første restart")
+        }
+    }
 
     private fun lagreBarnetrygdMottaker(innlesing: BarnetrygdInnlesing): Barnetrygdmottaker.Mottatt {
         return barnetrygdmottakerRepository.insert(
