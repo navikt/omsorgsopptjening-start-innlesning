@@ -27,7 +27,7 @@ class BarnetrygdinformasjonRepository(
     private val clock: Clock = Clock.systemUTC(),
     private val historikkInnslagFactory: HistorikkInnslagFactory,
 ) {
-    // TODO: vurdere å bruke "on conflict update" eller en annen mekanisme for å kunne reprossesere uten manuell sletting
+
     fun insert(barnetrygdinformasjon: Barnetrygdinformasjon) {
         val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
         jdbcTemplate.update(
@@ -59,21 +59,49 @@ class BarnetrygdinformasjonRepository(
                 |:lockId,
                 |:lockTime,
                 |to_jsonb(:endringshistorikk::jsonb))""".trimMargin(),
-            mapOf<String, Any?>(
-                "id" to barnetrygdinformasjon.id,
-                "barnetrygdmottaker_id" to barnetrygdinformasjon.barnetrygdmottakerId,
-                "created" to Instant.now().toString(),
-                "ident" to barnetrygdinformasjon.ident.value,
-                "persongrunnlag" to barnetrygdinformasjon.persongrunnlag.serializeList(),
-                "feilinformasjon" to barnetrygdinformasjon.feilinformasjon.serializeList(),
-                "rådata" to serialize(barnetrygdinformasjon.rådata),
-                "correlationId" to barnetrygdinformasjon.correlationId.toUUID(),
-                "innlesingId" to barnetrygdinformasjon.innlesingId.toUUID(),
-                "status" to barnetrygdinformasjon.status.dbValue(),
-                "lockId" to null,
-                "lockTime" to null,
-                "endringshistorikk" to historikkInnslag,
-            )
+            insertParams(barnetrygdinformasjon, historikkInnslag),
+        )
+    }
+
+    fun upsert(barnetrygdinformasjon: Barnetrygdinformasjon) {
+        val historikkInnslag = historikkInnslagFactory.create().tilJsonArrayString()
+        jdbcTemplate.update(
+            """insert into barnetrygdinformasjon(
+                |id,
+                |barnetrygdmottaker_id,
+                |created,
+                |ident,
+                |persongrunnlag,
+                |feilinformasjon,
+                |rådata,
+                |correlationId,
+                |innlesingId,
+                |status,
+                |lockId,
+                |lockTime,
+                |endringshistorikk
+            |) values (
+                |:id,
+                |:barnetrygdmottaker_id,
+                |:created::timestamptz,
+                |:ident,
+                |to_jsonb(:persongrunnlag::jsonb),
+                |to_jsonb(:feilinformasjon::jsonb),
+                |to_jsonb(:rådata::jsonb),
+                |:correlationId,
+                |:innlesingId,
+                |:status,
+                |:lockId,
+                |:lockTime,
+                |to_jsonb(:endringshistorikk::jsonb))
+                |on conflict (id) do update set
+                |ident = excluded.ident,
+                |persongrunnlag = excluded.persongrunnlag,
+                |feilinformasjon = excluded.feilinformasjon,
+                |rådata = excluded.rådata,
+                |status = excluded.status,
+                |endringshistorikk = barnetrygdinformasjon.endringshistorikk || to_jsonb(:endringshistorikk::jsonb)""".trimMargin(),
+            insertParams(barnetrygdinformasjon, historikkInnslag),
         )
     }
 
@@ -224,6 +252,27 @@ class BarnetrygdinformasjonRepository(
     data class Locked(val lockId: UUID, val data: List<Barnetrygdinformasjon>)
 
     class UgyldigBarnetrygdinformasjonException(msg: String) : RuntimeException(msg)
+
+    private fun insertParams(
+        barnetrygdinformasjon: Barnetrygdinformasjon,
+        historikkInnslag: String,
+    ): Map<String, Any?> {
+        return mapOf(
+            "id" to barnetrygdinformasjon.id,
+            "barnetrygdmottaker_id" to barnetrygdinformasjon.barnetrygdmottakerId,
+            "created" to Instant.now().toString(),
+            "ident" to barnetrygdinformasjon.ident.value,
+            "persongrunnlag" to barnetrygdinformasjon.persongrunnlag.serializeList(),
+            "feilinformasjon" to barnetrygdinformasjon.feilinformasjon.serializeList(),
+            "rådata" to serialize(barnetrygdinformasjon.rådata),
+            "correlationId" to barnetrygdinformasjon.correlationId.toUUID(),
+            "innlesingId" to barnetrygdinformasjon.innlesingId.toUUID(),
+            "status" to barnetrygdinformasjon.status.dbValue(),
+            "lockId" to null,
+            "lockTime" to null,
+            "endringshistorikk" to historikkInnslag,
+        )
+    }
 }
 
 private fun Barnetrygdinformasjon.Status.dbValue(): String {

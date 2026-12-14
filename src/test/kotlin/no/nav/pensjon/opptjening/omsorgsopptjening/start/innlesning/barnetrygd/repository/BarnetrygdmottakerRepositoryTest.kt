@@ -2,9 +2,12 @@ package no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.
 
 import no.nav.pensjon.opptjening.omsorgsopptjening.felles.CorrelationId
 import no.nav.pensjon.opptjening.omsorgsopptjening.felles.InnlesingId
+import no.nav.pensjon.opptjening.omsorgsopptjening.felles.domene.kafka.Rådata
+import no.nav.pensjon.opptjening.omsorgsopptjening.felles.domene.kafka.RådataFraKilde
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.SpringContextTest
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.BarnetrygdEndring
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.BarnetrygdInnlesing
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.Barnetrygdinformasjon
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.Barnetrygdmottaker
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.Ident
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.PersonId
@@ -40,6 +43,9 @@ class BarnetrygdmottakerRepositoryTest : SpringContextTest.NoKafka() {
 
     @Autowired
     private lateinit var transactionTemplate: TransactionTemplate
+
+    @Autowired
+    private lateinit var barnetrygdinformasjonRepository: BarnetrygdinformasjonRepository
 
     @MockitoBean
     private lateinit var clock: Clock
@@ -137,6 +143,80 @@ class BarnetrygdmottakerRepositoryTest : SpringContextTest.NoKafka() {
             assertThat(locked2.data).isEmpty()
             assertThat(locked3.data).isNotEmpty()
         }
+    }
+
+    @Test
+    fun `finnNesteTilBehandling plukker mottakere med restart-status`() {
+        given(clock.instant()).willReturn(Instant.now())
+        val innlesing = lagreFullførtInnlesing()
+        val mottaker = lagreRestartMottaker(innlesing.id, "123")
+
+        val locked = barnetrygdmottakerRepository.finnNesteTilBehandling(innlesing.id, 5)
+
+        assertThat(locked.data).hasSize(1)
+        assertThat(locked.data.single().id).isEqualTo(mottaker.id)
+        assertThat(locked.data.single().status).isInstanceOf(Barnetrygdmottaker.Status.Restart::class.java)
+        barnetrygdmottakerRepository.frigi(locked)
+    }
+
+    @Test
+    fun `finnNesteRestart plukker restart-rader når barnetrygdinformasjon finnes`() {
+        given(clock.instant()).willReturn(Instant.now())
+        val innlesing = lagreFullførtInnlesing()
+        val mottaker = lagreRestartMottaker(innlesing.id, "127")
+        barnetrygdinformasjonRepository.insert(
+            lagBarnetrygdinformasjon(
+                barnetrygdmottaker = mottaker,
+                innlesingId = innlesing.id,
+                status = Barnetrygdinformasjon.Status.IKKE_SEND
+            )
+        )
+
+        val lockedIds = barnetrygdmottakerRepository.finnNesteRestart(UUID.randomUUID(), innlesing.id, 10)
+
+        assertThat(lockedIds).containsExactly(mottaker.id)
+    }
+
+    @Test
+    fun `finnNesteRestart plukker ikke restart-rader med barnetrygdinformasjon som har status klar`() {
+        given(clock.instant()).willReturn(Instant.now())
+        val innlesing = lagreFullførtInnlesing()
+        val skalSkippes = lagreRestartMottaker(innlesing.id, "124")
+        barnetrygdinformasjonRepository.insert(
+            lagBarnetrygdinformasjon(
+                barnetrygdmottaker = skalSkippes,
+                innlesingId = innlesing.id,
+                status = Barnetrygdinformasjon.Status.KLAR
+            )
+        )
+
+        val lockedIds = barnetrygdmottakerRepository.finnNesteRestart(UUID.randomUUID(), innlesing.id, 10)
+
+        assertThat(lockedIds).isEmpty()
+    }
+
+    @Test
+    fun `finnNesteRestart hopper over restart-rader med låst barnetrygdinformasjon uavhengig av status klar`() {
+        given(clock.instant()).willReturn(Instant.now())
+        val innlesing = lagreFullførtInnlesing()
+        val skalSkippes = lagreRestartMottaker(innlesing.id, "125")
+        barnetrygdinformasjonRepository.insert(
+            lagBarnetrygdinformasjon(
+                barnetrygdmottaker = skalSkippes,
+                innlesingId = innlesing.id,
+                status = Barnetrygdinformasjon.Status.KLAR
+            )
+        )
+        val låstInformasjon = barnetrygdinformasjonRepository.finnNesteTilBehandling(1)
+        assertThat(låstInformasjon.data).hasSize(1)
+        val låst = låstInformasjon.data.single()
+        assertThat(låst.barnetrygdmottakerId).isEqualTo(skalSkippes.id)
+        barnetrygdinformasjonRepository.oppdaterStatus(låst.feil())
+
+        val lockedIds = barnetrygdmottakerRepository.finnNesteRestart(UUID.randomUUID(), innlesing.id, 10)
+
+        assertThat(lockedIds).isEmpty()
+        barnetrygdinformasjonRepository.frigi(låstInformasjon)
     }
 
     @Test
@@ -413,6 +493,38 @@ class BarnetrygdmottakerRepositoryTest : SpringContextTest.NoKafka() {
 
     private fun lesInnBarnetrygdmottakere(vararg barnetrygdmottakere: Barnetrygdmottaker.Transient) {
         barnetrygdmottakerRepository.insertBatch(barnetrygdmottakere.toList())
+    }
+
+    private fun lagreRestartMottaker(innlesingId: InnlesingId, ident: String): Barnetrygdmottaker.Mottatt {
+        val mottaker = barnetrygdmottakerRepository.insert(
+            Barnetrygdmottaker.Transient(
+                ident = Ident(ident),
+                correlationId = CorrelationId.generate(),
+                innlesingId = innlesingId
+            )
+        )
+        val restartet = mottaker.retry("a1").retry("a2").retry("a3").retry("feilet").restart("test restart")
+        barnetrygdmottakerRepository.updateStatus(restartet)
+        return restartet
+    }
+
+    private fun lagBarnetrygdinformasjon(
+        barnetrygdmottaker: Barnetrygdmottaker.Mottatt,
+        innlesingId: InnlesingId,
+        status: Barnetrygdinformasjon.Status
+    ): Barnetrygdinformasjon {
+        return Barnetrygdinformasjon(
+            id = UUID.randomUUID(),
+            barnetrygdmottakerId = barnetrygdmottaker.id,
+            ident = barnetrygdmottaker.ident,
+            persongrunnlag = emptyList(),
+            feilinformasjon = emptyList(),
+            rådata = Rådata(listOf(RådataFraKilde(mapOf("test" to "test")))),
+            correlationId = barnetrygdmottaker.correlationId,
+            innlesingId = innlesingId,
+            status = status,
+            opptjeningsAr = 2023,
+        )
     }
 
     private fun lagreFullførtInnlesing(): BarnetrygdInnlesing {

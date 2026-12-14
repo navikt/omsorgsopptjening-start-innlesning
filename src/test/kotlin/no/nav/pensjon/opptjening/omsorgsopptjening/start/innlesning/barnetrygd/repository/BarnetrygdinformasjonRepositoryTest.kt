@@ -70,6 +70,23 @@ class BarnetrygdinformasjonRepositoryTest : SpringContextTest.NoKafka() {
         assertThat(locked3.data).containsExactlyInAnyOrderElementsOf(locked1.data)
     }
 
+    @Test
+    fun `kan upserte ved reprosessering med samme id`() {
+        val innlesing = lagreFullførtInnlesing()
+        val barnetrygdmottaker = lagreBarnetrygdmottaker(innlesing)
+        val opprinnelig = lagBarnetrygdInformasjon(barnetrygdmottaker, innlesing)
+        val reprosessert = opprinnelig.copy(
+            ident = Ident("00000000003"),
+            status = Barnetrygdinformasjon.Status.IKKE_SEND,
+        )
+
+        barnetrygdinformasjonRepository.insert(opprinnelig)
+        barnetrygdinformasjonRepository.upsert(reprosessert)
+
+        val hentet = barnetrygdinformasjonRepository.hent(opprinnelig.id)
+        assertThat(hentet).isEqualTo(reprosessert)
+    }
+
     private fun lagBarnetrygdInformasjon(
         barnetrygdmottaker: Barnetrygdmottaker.Mottatt,
         innlesing: BarnetrygdInnlesing

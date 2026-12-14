@@ -14,6 +14,7 @@ import no.nav.pensjon.opptjening.omsorgsopptjening.felles.domene.kafka.messages.
 import no.nav.pensjon.opptjening.omsorgsopptjening.felles.domene.kafka.messages.domene.PersongrunnlagMelding
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.SpringContextTest
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.Barnetrygdinformasjon.Status
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.domain.BarnetrygdmottakerService.RestartResultat
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.repository.BarnetrygdinformasjonRepository
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.repository.BarnetrygdmottakerRepository
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.repository.InnlesingRepository
@@ -58,14 +59,9 @@ class BarnetrygdmottakerFeilinformasjonTest : SpringContextTest.NoKafka() {
         wiremock.`hent-barnetrygd-med-overlappende-perioder`(forFnr = OMSORGSYTER)
 
         val kafkaCaptor = mockKafka()
-        val innlesningId = persistMottakere(listOf(OMSORGSYTER))
+        val (innlesningId, _) = persistEnMottaker(OMSORGSYTER)
 
-        barnetrygdmottakerService.prosesserOgFrigi(
-            låsteTilBehandling = barnetrygdmottakerRepository.finnNesteTilBehandling(
-                innlesningId,
-                10
-            )
-        )
+        prosesserOgFrigi(innlesningId)
 
         val lagret = barnetrygdinformasjonRepository.finnAlle(innlesningId).single()
         assertEquals(Status.KLAR, lagret.status)
@@ -89,14 +85,9 @@ class BarnetrygdmottakerFeilinformasjonTest : SpringContextTest.NoKafka() {
         wiremock.`hent-hjelpestønad-med-overlappende-perioder`(forFnr = OMSORGSMOTTAKER)
 
         val kafkaCaptor = mockKafka()
-        val innlesningId = persistMottakere(listOf(OMSORGSYTER))
+        val (innlesningId, _) = persistEnMottaker(OMSORGSYTER)
 
-        barnetrygdmottakerService.prosesserOgFrigi(
-            låsteTilBehandling = barnetrygdmottakerRepository.finnNesteTilBehandling(
-                innlesningId,
-                10
-            )
-        )
+        prosesserOgFrigi(innlesningId)
 
         val lagret = barnetrygdinformasjonRepository.finnAlle(innlesningId).single()
         assertEquals(Status.KLAR, lagret.status)
@@ -118,14 +109,9 @@ class BarnetrygdmottakerFeilinformasjonTest : SpringContextTest.NoKafka() {
         wiremock.`hent-barnetrygd-mottatt-tolv-måneder`(forFnr = OMSORGSYTER)
 
         val kafkaCaptor = mockKafka()
-        val innlesningId = persistMottakere(listOf(OMSORGSYTER))
+        val (innlesningId, _) = persistEnMottaker(OMSORGSYTER)
 
-        barnetrygdmottakerService.prosesserOgFrigi(
-            låsteTilBehandling = barnetrygdmottakerRepository.finnNesteTilBehandling(
-                innlesningId,
-                10
-            )
-        )
+        prosesserOgFrigi(innlesningId)
 
         val lagret = barnetrygdinformasjonRepository.finnAlle(innlesningId).single()
         assertEquals(Status.KLAR, lagret.status)
@@ -139,12 +125,45 @@ class BarnetrygdmottakerFeilinformasjonTest : SpringContextTest.NoKafka() {
         assertEquals(UgyldigIdent::class, sendt.feilinfo.first()::class)
     }
 
-    private fun persistMottakere(mottakereIder: List<Ident>): InnlesingId {
-        return insertFullførtInnlesing(forventetAntall = mottakereIder.size.toLong()).id.also { id ->
-            mottakereIder.forEach { mottakerId ->
-                insertMottaker(mottakerId, id)
-            }
-        }
+    @Test
+    fun `skal kunne prosessere og overskrive feilinformasjon etter restart`() {
+        wiremock.`pdl fnr fra query`()
+        wiremock.`hent-barnetrygd-mottatt-tolv-måneder`(forFnr = OMSORGSYTER)
+        wiremock.`hent-hjelpestønad-med-overlappende-perioder`(forFnr = OMSORGSMOTTAKER)
+
+        val (innlesningId, mottaker) = persistEnMottaker(OMSORGSYTER)
+        val førsteProsessering = prosesserOgFrigi(innlesningId)
+        val førsteLagret = barnetrygdinformasjonRepository.finnAlle(innlesningId).single()
+
+        sendTilBestemService.sendTilBestem()
+
+        wiremock.`hent-barnetrygd-med-overlappende-perioder`(forFnr = OMSORGSYTER)
+        val restartResultat = barnetrygdmottakerService.restart(id = mottaker.id, melding = "overskriv feilinformasjon")
+        val andreProsessering = prosesserOgFrigi(innlesningId)
+        val andreLagret = barnetrygdinformasjonRepository.finnAlle(innlesningId).single()
+
+        assertEquals(1, førsteProsessering?.size)
+        assertEquals(RestartResultat.RESTARTET, restartResultat)
+        assertEquals(1, andreProsessering?.size)
+
+        assertEquals(førsteLagret.id, andreLagret.id)
+        assertEquals(OverlappendeHjelpestønadperioder::class, førsteLagret.feilinformasjon.single()::class)
+        assertEquals(OverlappendeBarnetrygdperioder::class, andreLagret.feilinformasjon.single()::class)
+    }
+
+
+    private fun prosesserOgFrigi(innlesningId: InnlesingId): List<Barnetrygdmottaker>? =
+        barnetrygdmottakerService.prosesserOgFrigi(
+            barnetrygdmottakerRepository.finnNesteTilBehandling(
+                innlesningId,
+                10
+            )
+        )
+
+    private fun persistEnMottaker(mottakerIdent: Ident): Pair<InnlesingId, Barnetrygdmottaker.Mottatt> {
+        val innlesingId = insertFullførtInnlesing(forventetAntall = 1).id
+        val mottaker = insertMottaker(mottakerIdent, innlesingId)
+        return innlesingId to mottaker
     }
 
     private fun insertFullførtInnlesing(forventetAntall: Long = 1): BarnetrygdInnlesing {
@@ -159,15 +178,14 @@ class BarnetrygdmottakerFeilinformasjonTest : SpringContextTest.NoKafka() {
         return innlesingRepository.fullført(startetInnlesning.ferdig())
     }
 
-    private fun insertMottaker(mottakerId: Ident, innlesingId: InnlesingId): Barnetrygdmottaker.Mottatt {
-        return barnetrygdmottakerRepository.insert(
+    private fun insertMottaker(mottakerId: Ident, innlesingId: InnlesingId): Barnetrygdmottaker.Mottatt =
+        barnetrygdmottakerRepository.insert(
             Barnetrygdmottaker.Transient(
                 ident = mottakerId,
                 correlationId = CorrelationId.generate(),
                 innlesingId = innlesingId,
             )
         )
-    }
 
     private fun mockKafka() = argumentCaptor<ProducerRecord<String, String>> {}
         .also { captor ->
