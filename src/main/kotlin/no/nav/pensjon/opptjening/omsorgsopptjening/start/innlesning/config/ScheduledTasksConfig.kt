@@ -9,6 +9,7 @@ import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.r
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.barnetrygd.unleash.UnleashWrapper
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.metrics.Metrikker
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.tasks.BarnetrygdmottakerProcessingTask
+import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.tasks.BarnetrygdmottakerProcessor
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.tasks.FrigiLaserTask
 import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.tasks.SendTilBestemTask
 import org.springframework.beans.factory.annotation.Qualifier
@@ -44,15 +45,22 @@ class ScheduledTasksConfig(
     }
 
     @Bean
-    fun barnetrygdmottakerProcessingTask(
+    fun barnetrygdmottakerProcessor(
         @Qualifier("scheduledTasksExecutor") taskExecutor: ThreadPoolTaskExecutor,
-    ): BarnetrygdmottakerProcessingTask {
-        return BarnetrygdmottakerProcessingTask(
+    ): BarnetrygdmottakerProcessor {
+        return BarnetrygdmottakerProcessor(
             taskExecutor = taskExecutor,
             service = barnetrygdmottakerService,
             metrikker = metrikker,
             unleash = unleash,
         )
+    }
+
+    @Bean
+    fun barnetrygdmottakerProcessingTask(
+        processor: BarnetrygdmottakerProcessor,
+    ): BarnetrygdmottakerProcessingTask {
+        return BarnetrygdmottakerProcessingTask(processor)
     }
 
     @Bean

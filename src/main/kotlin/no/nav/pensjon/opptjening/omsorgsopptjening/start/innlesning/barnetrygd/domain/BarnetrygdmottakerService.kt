@@ -63,11 +63,8 @@ class BarnetrygdmottakerService(
         }
     }
 
-    fun låsForBehandling(): List<BarnetrygdmottakerRepository.Locked> {
-//        return innlesingRepository.finnIdForAlleFullførte()
-//            .map { låsForBehandling(it) }
-//            .filterNot { it.data.isEmpty() }
-        return listOf(låsForBehandling(InnlesingId(UUID.fromString("c366287b-3e80-42be-8ab1-2ff6cf0a3771"))))
+    fun hentAlleFullførteInnlesningIder(): List<InnlesingId> {
+        return innlesingRepository.finnIdForAlleFullførte()
     }
 
     fun prosesserOgFrigi(låsteTilBehandling: BarnetrygdmottakerRepository.Locked): List<Barnetrygdmottaker>? {
@@ -93,7 +90,7 @@ class BarnetrygdmottakerService(
         }
     }
 
-    private fun låsForBehandling(innlesingId: InnlesingId) =
+    fun låsForBehandling(innlesingId: InnlesingId): BarnetrygdmottakerRepository.Locked =
         transactionTemplate.execute {
             barnetrygdmottakerRepository.finnNesteTilBehandling(innlesingId, 10)
         }

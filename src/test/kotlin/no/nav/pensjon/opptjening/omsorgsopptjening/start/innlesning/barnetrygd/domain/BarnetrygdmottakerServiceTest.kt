@@ -27,7 +27,6 @@ import no.nav.pensjon.opptjening.omsorgsopptjening.start.innlesning.external.pdl
 import org.apache.kafka.clients.producer.ProducerRecord
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertInstanceOf
-import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertInstanceOf
 import org.junit.jupiter.api.extension.RegisterExtension
@@ -45,7 +44,6 @@ import java.time.temporal.ChronoUnit
 import java.util.concurrent.CompletableFuture
 
 @DirtiesContext
-@Disabled
 class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
     @Autowired
     private lateinit var barnetrygdmottakerRepository: BarnetrygdmottakerRepository
@@ -80,9 +78,9 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
     fun `filtrerer vekk innlesinger som ikke har noe som skal prosesseres`() {
         given(clock.instant()).willReturn(Instant.now())
 
-        lagreFullførtInnlesing()
+        val innlesning = lagreFullførtInnlesing()
 
-        assertThat(barnetrygdService.låsForBehandling()).isEmpty()
+        assertThat(barnetrygdService.låsForBehandling(innlesning.id).data).isEmpty()
     }
 
     @Test
@@ -125,7 +123,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
             barnetrygdmottakerRepository.find(barnetrygdmottaker.id)!!.status
         )
 
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
         barnetrygdmottakerRepository.find(barnetrygdmottaker.id)!!.also {
             assertInstanceOf(Barnetrygdmottaker.Status.Retry::class.java, it.status).also { retry ->
                 assertThat(retry.antallForsøk).isEqualTo(1)
@@ -133,9 +131,9 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
             }
         }
 
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
 
         assertInstanceOf(
             Barnetrygdmottaker.Status.Feilet::class.java,
@@ -215,7 +213,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
             barnetrygdmottakerRepository.find(barnetrygdmottaker.id)!!.status
         )
 
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
         barnetrygdmottakerRepository.find(barnetrygdmottaker.id).let {
             assertInstanceOf(Barnetrygdmottaker.Status.Retry::class.java, it!!.status).also { retry ->
                 assertThat(retry.antallForsøk).isEqualTo(1)
@@ -223,7 +221,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
             }
         }
 
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
         assertInstanceOf(
             Barnetrygdmottaker.Status.Ferdig::class.java,
             barnetrygdmottakerRepository.find(barnetrygdmottaker.id)!!.status
@@ -301,7 +299,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
             barnetrygdmottakerRepository.find(barnetrygdmottaker.id)!!.status
         )
 
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
         barnetrygdmottakerRepository.find(barnetrygdmottaker.id).let {
             assertInstanceOf(Barnetrygdmottaker.Status.Retry::class.java, it!!.status).also { retry ->
                 assertThat(retry.antallForsøk).isEqualTo(1)
@@ -309,7 +307,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
             }
         }
 
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
         barnetrygdmottakerRepository.find(barnetrygdmottaker.id)!!.let { barnetrygdmottaker ->
             assertThat(barnetrygdmottaker.status)
                 .isInstanceOf(Barnetrygdmottaker.Status.Retry::class.java)
@@ -354,7 +352,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
             barnetrygdmottakerRepository.find(barnetrygdmottaker.id)!!.status
         )
 
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
 
         barnetrygdmottakerRepository.find(barnetrygdmottaker.id).also {
             assertInstanceOf(Barnetrygdmottaker.Status.Retry::class.java, it!!.status).also { retry ->
@@ -427,8 +425,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
             barnetrygdmottakerRepository.find(barnetrygdmottaker3.id)!!.status
         )
 
-
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
 
         barnetrygdmottakerRepository.find(barnetrygdmottaker1.id).also {
             assertInstanceOf(Barnetrygdmottaker.Status.Retry::class.java, it!!.status).also { retry ->
@@ -539,8 +536,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
             barnetrygdmottakerRepository.find(barnetrygdmottaker3.id)!!.status
         )
 
-
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
 
         wiremock.allServeEvents.forEach {
             println(it.request.bodyAsString)
@@ -583,7 +579,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
         wiremock.`hent-barnetrygd ok`()
         wiremock.`hent hjelpestønad ok - har hjelpestønad`()
 
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
         sendTilBestemService.sendTilBestem()
 
         deserialize<PersongrunnlagMelding>(captor.allValues.single().value()).also { persongrunnlagMelding ->
@@ -620,7 +616,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
         wiremock.`hent-barnetrygd ok`()
         wiremock.`hent hjelpestønad ok - ingen hjelpestønad`()
 
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
         sendTilBestemService.sendTilBestem()
 
         deserialize<PersongrunnlagMelding>(captor.allValues.single().value()).also { persongrunnlagMelding ->
@@ -654,7 +650,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
         wiremock.`hent-barnetrygd ok uten fagsaker`(Ident("12345678910"))
         wiremock.`hent hjelpestønad ok - ingen hjelpestønad`()
 
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
         sendTilBestemService.sendTilBestem()
 
 
@@ -682,7 +678,7 @@ class BarnetrygdmottakerServiceTest : SpringContextTest.NoKafka() {
         wiremock.`hent-barnetrygd ok - ingen perioder`()
         wiremock.`hent hjelpestønad ok - ingen hjelpestønad`()
 
-        barnetrygdService.låsForBehandling().map { barnetrygdService.prosesserOgFrigi(it) }
+        barnetrygdService.prosesserOgFrigi(barnetrygdService.låsForBehandling(innlesing.id))
         sendTilBestemService.sendTilBestem()
 
         deserialize<PersongrunnlagMelding>(captor.allValues.single().value()).also { persongrunnlagMelding ->
