@@ -5,6 +5,7 @@ import com.github.tomakehurst.wiremock.junit5.WireMockExtension
 import net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson
 import net.javacrumbs.jsonunit.assertj.whenever
 import net.javacrumbs.jsonunit.core.Option
+import no.nav.pensjon.opptjening.omsorgsopptjening.felles.InnlesingId
 import no.nav.pensjon.opptjening.omsorgsopptjening.felles.deserialize
 import no.nav.pensjon.opptjening.omsorgsopptjening.felles.domene.kafka.messages.domene.Kilde
 import no.nav.pensjon.opptjening.omsorgsopptjening.felles.domene.kafka.messages.domene.Landstilknytning
@@ -86,7 +87,7 @@ class EndToEndTest : SpringContextTest.WithKafka() {
         )
 
         Thread.sleep(2000)
-        barnetrygdmottakerService.låsForBehandling().forEach {
+        barnetrygdmottakerService.låsForBehandling(InnlesingId(innlesingId)).let {
             barnetrygdmottakerService.prosesserOgFrigi(it)
         }
         sendTilBestemService.sendTilBestem()
